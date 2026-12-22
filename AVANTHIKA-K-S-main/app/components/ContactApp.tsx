@@ -1,5 +1,7 @@
 "use client";
 
+import { ICON } from "./icon-sizes";
+
 import { useState } from "react";
 import { AlertCircle, ArrowRight, CheckCircle2, Github, Linkedin, Mail, MapPin } from "lucide-react";
 import { CONTENT } from "../../content/content";
@@ -101,12 +103,12 @@ export default function ContactApp() {
         window.location.href = buildMailtoUrl();
       }
     } catch {
-      window.location.href = buildMailtoUrl();
+      // The request never reached the server, so report an error and offer the email draft instead.
       setStatus({
-        type: "success",
-        text: `Opened email app with a pre-filled message for ${CONTENT.contact.email}.`,
+        type: "error",
+        text: `Couldn't send right now. Opening your email app with a pre-filled message for ${CONTENT.contact.email}.`,
       });
-      emitMascotCue({ type: "celebrate" });
+      window.location.href = buildMailtoUrl();
     } finally {
       setSubmitting(false);
     }
@@ -123,28 +125,28 @@ export default function ContactApp() {
           </p>
           <ul className="contact-app__list">
             <li>
-              <span className="contact-app__icon" aria-hidden="true"><Mail size={15} /></span>
+              <span className="contact-app__icon" aria-hidden="true"><Mail size={ICON.md} /></span>
               <div>
                 <strong>Email</strong>
                 <a href={`mailto:${CONTENT.contact.email}`}>{CONTENT.contact.email}</a>
               </div>
             </li>
             <li>
-              <span className="contact-app__icon" aria-hidden="true"><Linkedin size={15} /></span>
+              <span className="contact-app__icon" aria-hidden="true"><Linkedin size={ICON.md} /></span>
               <div>
                 <strong>LinkedIn</strong>
                 <a href={CONTENT.contact.linkedin} target="_blank" rel="noreferrer">{displayUrl(CONTENT.contact.linkedin)}</a>
               </div>
             </li>
             <li>
-              <span className="contact-app__icon" aria-hidden="true"><Github size={15} /></span>
+              <span className="contact-app__icon" aria-hidden="true"><Github size={ICON.md} /></span>
               <div>
                 <strong>GitHub</strong>
                 <a href={CONTENT.contact.github} target="_blank" rel="noreferrer">{displayUrl(CONTENT.contact.github)}</a>
               </div>
             </li>
             <li>
-              <span className="contact-app__icon" aria-hidden="true"><MapPin size={15} /></span>
+              <span className="contact-app__icon" aria-hidden="true"><MapPin size={ICON.md} /></span>
               <div>
                 <strong>Location</strong>
                 <span>{CONTENT.contact.location}</span>
@@ -231,16 +233,16 @@ export default function ContactApp() {
               className={`contact-app__status-box contact-app__status-box--${status.type}`}
             >
               {status.type === "success" ? (
-                <CheckCircle2 size={15} aria-hidden="true" />
+                <CheckCircle2 size={ICON.md} aria-hidden="true" />
               ) : (
-                <AlertCircle size={15} aria-hidden="true" />
+                <AlertCircle size={ICON.md} aria-hidden="true" />
               )}
               <span>{status.text}</span>
             </div>
           )}
 
           <button type="submit" className="contact-app__submit" disabled={submitting}>
-            {submitting ? "Sending..." : "Send message"} <ArrowRight size={14} aria-hidden="true" />
+            {submitting ? "Sending..." : "Send message"} <ArrowRight size={ICON.sm} aria-hidden="true" />
           </button>
         </form>
       </div>

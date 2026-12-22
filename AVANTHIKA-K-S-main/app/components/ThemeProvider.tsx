@@ -22,8 +22,16 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
   const [theme, setTheme] = useState<Theme>("dark");
 
   useEffect(() => {
+    // Storage can be blocked; treat that as "no saved choice" so the page still renders.
+    const savedTheme = (): string | null => {
+      try {
+        return localStorage.getItem("theme");
+      } catch {
+        return null;
+      }
+    };
     const sync = () => {
-      const saved = localStorage.getItem("theme");
+      const saved = savedTheme();
       if (saved === "light" || saved === "dark") {
         setTheme(saved);
         document.documentElement.classList.toggle("dark", saved === "dark");
@@ -39,7 +47,7 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
 
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const handleMediaChange = () => {
-      if (!localStorage.getItem("theme")) sync();
+      if (!savedTheme()) sync();
     };
 
     mq.addEventListener("change", handleMediaChange);

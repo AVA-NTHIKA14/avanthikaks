@@ -1,5 +1,7 @@
 "use client";
 
+import { ICON } from "./icon-sizes";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -28,10 +30,25 @@ import {
   Volume2,
   Wifi,
   X,
+  Sun,
+  Moon,
+  Cloud,
+  CloudSun,
+  CloudMoon,
+  CloudFog,
+  CloudDrizzle,
+  CloudRain,
+  CloudSnow,
+  CloudLightning,
+  Grid3x3,
 } from "lucide-react";
 import { CONTENT } from "../../content/content";
+import { fetchCurrentWeather, WEATHER_LABELS, WEATHER_PLACE, weatherKind, type CurrentWeather, type WeatherKind } from "../lib/weather";
 import type { CaseStudy, DesignWork, ProjectDomain, ProjectStatus } from "../types";
 import ContactApp from "./ContactApp";
+import AccessibilityPanel from "./AccessibilityPanel";
+import DesignGrid from "./DesignGrid";
+import { readPrefs, writePrefs, type AccessibilityPrefs } from "../lib/accessibility-prefs";
 import "./desktop.css";
 
 type AppId =
@@ -100,6 +117,15 @@ const DESKTOP_MESSAGES: Record<AppId, string> = {
   terminal: "Try typing help!",
 };
 
+// Facts about this desktop only. Each one points at something the visitor can actually use.
+const MASCOT_TIPS = [
+  "Esc closes a window and returns focus.",
+  "Hover a folder to peek at its screenshot.",
+  "Show grid reveals sizes and spacing.",
+  "The accessibility button saves your choices.",
+  "Type help in the terminal to see commands.",
+];
+
 const STATUS_LABELS: Record<ProjectStatus, string> = {
   completed: "Completed",
   prototype: "Prototype",
@@ -155,32 +181,31 @@ function AppWindow({
       aria-label={`${title} application`}
     >
       <header className={`desktop-window__bar${welcome ? " desktop-window__bar--welcome" : ""}${dark ? " desktop-window__bar--dark" : ""}`}>
-        {welcome ? (
-          <span className="window-control--online" aria-hidden="true" />
-        ) : (
-          <div className="desktop-window__controls">
-            <button type="button" className="window-control window-control--close" onClick={onClose} aria-label="Close window" />
-            <button type="button" className="window-control window-control--minimize" onClick={onMinimize} aria-label="Minimize window" />
-            <button type="button" className="window-control window-control--maximize" onClick={onToggleMaximize} aria-label={maximized ? "Restore window size" : "Maximize window"} />
-          </div>
-        )}
         <span className="desktop-window__title">{title}</span>
         {welcome && <span className="desktop-window__online"><span />Online</span>}
-        {dark && (
-          <div className="desktop-window__icons">
+        {!welcome && (
+          <div className="desktop-window__icons" role="group" aria-label={`${title} window controls`}>
             <button type="button" onClick={onMinimize} aria-label={`Minimize ${title}`}>
-              <Minus size={13} aria-hidden="true" />
+              <Minus size={ICON.sm} aria-hidden="true" />
             </button>
             <button type="button" onClick={onToggleMaximize} aria-label={maximized ? `Restore ${title}` : `Maximize ${title}`}>
-              <Square size={11} aria-hidden="true" />
+              <Square size={ICON.sm} aria-hidden="true" />
             </button>
             <button type="button" onClick={onClose} aria-label={`Close ${title}`}>
-              <X size={13} aria-hidden="true" />
+              <X size={ICON.sm} aria-hidden="true" />
             </button>
           </div>
         )}
       </header>
-      <div className="desktop-window__content">{children}</div>
+      {/* Scrollable windows need a keyboard stop so their content can be scrolled without a mouse. */}
+      <div
+        className="desktop-window__content"
+        role={welcome ? undefined : "region"}
+        aria-label={welcome ? undefined : `${title} content`}
+        tabIndex={welcome ? undefined : 0}
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -199,10 +224,10 @@ function WelcomeApp({ open }: { open: (app: AppId) => void }) {
         <p className="welcome-app__guidance">Use the desktop shortcuts to explore.</p>
         <div className="welcome-app__actions">
           <button type="button" className="desktop-button desktop-button--primary" onClick={() => open("work")}>
-            See my work <ArrowRight size={14} aria-hidden="true" />
+            See my work <ArrowRight size={ICON.sm} aria-hidden="true" />
           </button>
           <button type="button" className="desktop-button desktop-button--plain" onClick={() => open("process")}>
-            How I Work <ChevronRight size={14} aria-hidden="true" />
+            How I Work <ChevronRight size={ICON.sm} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -217,6 +242,65 @@ function WelcomeApp({ open }: { open: (app: AppId) => void }) {
         />
       </div>
     </div>
+  );
+}
+
+const WEATHER_ICONS: Record<WeatherKind, typeof Sun> = {
+  clear: Sun,
+  partly: CloudSun,
+  cloudy: Cloud,
+  fog: CloudFog,
+  drizzle: CloudDrizzle,
+  rain: CloudRain,
+  snow: CloudSnow,
+  storm: CloudLightning,
+};
+
+type WeatherState =
+  | { status: "loading" }
+  | { status: "ready"; weather: CurrentWeather }
+  | { status: "error" };
+
+function WeatherWidget() {
+  const [state, setState] = useState<WeatherState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ status: "loading" });
+    fetchCurrentWeather(controller.signal)
+      .then((weather) => setState({ status: "ready", weather }))
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ status: "error" });
+      });
+    return () => controller.abort();
+  }, [attempt]);
+
+  return (
+    <section className="desktop-widget desktop-weather" aria-label={`Weather in ${WEATHER_PLACE.label}`}>
+      {state.status === "loading" && <p className="desktop-weather__text" role="status">Checking the weather…</p>}
+      {state.status === "error" && (
+        <div className="desktop-weather__text">
+          <p role="status">Weather is unavailable right now.</p>
+          <button type="button" className="desktop-weather__retry" onClick={() => setAttempt((value) => value + 1)}>
+            Try again
+          </button>
+        </div>
+      )}
+      {state.status === "ready" && (() => {
+        const kind = weatherKind(state.weather.code);
+        const Icon = kind === "partly" && !state.weather.isDay ? CloudMoon : kind === "clear" && !state.weather.isDay ? Moon : WEATHER_ICONS[kind];
+        return (
+          <div className="desktop-weather__content" role="status">
+            <span className="desktop-weather__icon" aria-hidden="true"><Icon size={ICON.lg} strokeWidth={1.7} /></span>
+            <span className="desktop-weather__text">
+              <strong>{state.weather.temperature}°C</strong>
+              <span>{WEATHER_LABELS[kind]}</span>
+            </span>
+          </div>
+        );
+      })()}
+    </section>
   );
 }
 
@@ -257,6 +341,7 @@ function DesktopWidgets({ date }: { date: Date | null }) {
         <time>{date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</time>
         <span>{CONTENT.contact.location}</span>
       </section>
+      <WeatherWidget />
     </aside>
   );
 }
@@ -310,6 +395,7 @@ function WorkApp({
     : projects;
   return (
     <div className="work-app">
+      <h2 className="sr-only">Projects</h2>
       <div className="work-browser">
         <WorkFilterNav filter={filter} onSelect={onSelectFilter} />
         {visibleProjects.length ? (
@@ -321,6 +407,11 @@ function WorkApp({
                 key={project.slug}
                 onClick={() => openProject(project)}
               >
+                {project.screenshots?.[0] && (
+                  <span className="project-folder__peek" aria-hidden="true">
+                    <Image src={project.screenshots[0].src} alt="" fill sizes="132px" />
+                  </span>
+                )}
                 <FolderArt />
                 <span className="project-folder__title">{project.title}</span>
                 <span className={`project-status project-status--${project.status}`}>{STATUS_LABELS[project.status]}</span>
@@ -328,7 +419,7 @@ function WorkApp({
             ))}
           </div>
         ) : (
-          <div className="empty-app"><Folder size={25} aria-hidden="true" /><p>No projects in this category yet.</p></div>
+          <div className="empty-app"><Folder size={ICON.xl} aria-hidden="true" /><p>No projects in this category yet.</p></div>
         )}
       </div>
     </div>
@@ -371,7 +462,7 @@ function ProjectApp({
   if (!project) {
     return (
       <div className="empty-app">
-        <Folder size={28} aria-hidden="true" />
+        <Folder size={ICON.xl} aria-hidden="true" />
         <p>This project is no longer available.</p>
         <button type="button" className="desktop-button desktop-button--plain" onClick={goBack}>Back to Work</button>
       </div>
@@ -390,7 +481,7 @@ function ProjectApp({
   return (
     <article className="project-detail">
       <button type="button" className="desktop-button desktop-button--primary project-detail__back" onClick={goBack}>
-        <ArrowLeft size={14} aria-hidden="true" /> Back
+        <ArrowLeft size={ICON.sm} aria-hidden="true" /> Back
       </button>
       <div className="project-detail__heading">
         <h2>{project.title}</h2>
@@ -448,10 +539,10 @@ function ProjectApp({
         <section>
           <h3>Project links</h3>
           <div className="project-detail__links">
-            {project.githubUrl && <a href={project.githubUrl} target="_blank" rel="noreferrer">Repository <ArrowRight size={13} aria-hidden="true" /></a>}
-            {project.liveUrl && <a href={project.liveUrl} target="_blank" rel="noreferrer">Live project <ArrowRight size={13} aria-hidden="true" /></a>}
-            {project.figmaUrl && <a href={project.figmaUrl} target="_blank" rel="noreferrer">Figma <ArrowRight size={13} aria-hidden="true" /></a>}
-            <Link href={`/work/${project.slug}`}>Full case study <ArrowRight size={13} aria-hidden="true" /></Link>
+            {project.githubUrl && <a href={project.githubUrl} target="_blank" rel="noreferrer">Repository <ArrowRight size={ICON.sm} aria-hidden="true" /></a>}
+            {project.liveUrl && <a href={project.liveUrl} target="_blank" rel="noreferrer">Live project <ArrowRight size={ICON.sm} aria-hidden="true" /></a>}
+            {project.figmaUrl && <a href={project.figmaUrl} target="_blank" rel="noreferrer">Figma <ArrowRight size={ICON.sm} aria-hidden="true" /></a>}
+            <Link href={`/work/${project.slug}`}>Full case study <ArrowRight size={ICON.sm} aria-hidden="true" /></Link>
           </div>
         </section>
       )}
@@ -494,7 +585,7 @@ function AboutApp({ open }: { open: (app: AppId) => void }) {
             </div>
             <div>
               <dt>Education</dt>
-              <dd>B.Tech AI &amp; ML · 2027</dd>
+              <dd>B.Tech ECE · 2027</dd>
             </div>
             <div>
               <dt>Focus</dt>
@@ -502,7 +593,7 @@ function AboutApp({ open }: { open: (app: AppId) => void }) {
             </div>
           </dl>
         </div>
-        <h3>Tools &amp; interests</h3>
+        <p className="about-app__sidebar-title">Tools &amp; interests</p>
         <ul className="skill-pills">
           {ABOUT_TOOLS.map((tool) => (
             <li key={tool}>{tool}</li>
@@ -514,7 +605,7 @@ function AboutApp({ open }: { open: (app: AppId) => void }) {
           <div className="about-app__top">
             <p className="about-app__eyebrow">Hello, I&apos;m {CONTENT.person.name}</p>
             <button type="button" className="about-app__pill" onClick={() => open("process")}>
-              How I Work <ArrowDown size={12} aria-hidden="true" />
+              How I Work <ArrowDown size={ICON.sm} aria-hidden="true" />
             </button>
           </div>
           <h2>
@@ -528,13 +619,13 @@ function AboutApp({ open }: { open: (app: AppId) => void }) {
           </div>
           <div className="about-app__buttons">
             <button type="button" className="desktop-button desktop-button--primary" onClick={() => open("work")}>
-              See my work <ArrowRight size={14} aria-hidden="true" />
+              See my work <ArrowRight size={ICON.sm} aria-hidden="true" />
             </button>
             <button type="button" className="about-app__chip" onClick={() => open("resume")}>
-              <FileText size={13} aria-hidden="true" /> Resume
+              <FileText size={ICON.sm} aria-hidden="true" /> Resume
             </button>
             <button type="button" className="about-app__chip" onClick={() => open("contact")}>
-              <Mail size={13} aria-hidden="true" /> Say hello
+              <Mail size={ICON.sm} aria-hidden="true" /> Say hello
             </button>
           </div>
         </div>
@@ -702,7 +793,7 @@ function SketchbookApp({
                 }}
               >
                 <span className="sketch-item__image">
-                  {item.image ? <Image src={item.image} alt="" fill sizes="(max-width: 700px) 90vw, 33vw" /> : <Palette size={30} aria-hidden="true" />}
+                  {item.image ? <Image src={item.image} alt="" fill sizes="(max-width: 700px) 90vw, 33vw" /> : <Palette size={ICON.xl} aria-hidden="true" />}
                 </span>
                 <span className="sketch-item__type">{item.kind} · {item.category}</span>
                 <strong>{item.title}</strong>
@@ -712,11 +803,11 @@ function SketchbookApp({
           </div>
         ) : (
           <div className="empty-app">
-            <Palette size={26} aria-hidden="true" />
+            <Palette size={ICON.xl} aria-hidden="true" />
             <p>{filter === "All" ? "Sketchbook items will appear here when work is added." : `No ${filter.toLowerCase()} items have been added yet.`}</p>
             {CONTENT.designPortfolioUrl && (
               <a className="desktop-text-link" href={CONTENT.designPortfolioUrl} target="_blank" rel="noreferrer">
-                Open design portfolio <ArrowRight size={13} aria-hidden="true" />
+                Open design portfolio <ArrowRight size={ICON.sm} aria-hidden="true" />
               </a>
             )}
           </div>
@@ -734,7 +825,7 @@ function SketchbookApp({
               }
             }}
           >
-            <button ref={closeButtonRef} type="button" className="sketch-lightbox__close" onClick={() => onSelect(null)} aria-label="Close preview"><X size={17} /></button>
+            <button ref={closeButtonRef} type="button" className="sketch-lightbox__close" onClick={() => onSelect(null)} aria-label="Close preview"><X size={ICON.md} /></button>
             {selected.image && <Image src={selected.image} alt={selected.alt} width={1200} height={850} className="sketch-lightbox__image" />}
             <p className="desktop-eyebrow">{selected.kind} · {selected.category}</p>
             <h2 id="sketch-lightbox-title">{selected.title}</h2>
@@ -752,13 +843,13 @@ function ResumeApp() {
     <div className="resume-app">
       {resume ? (
         <div className="resume-app__file">
-          <div><FileText size={16} aria-hidden="true" /><strong>{resume.url.split("/").pop()}</strong></div>
+          <div><FileText size={ICON.md} aria-hidden="true" /><strong>{resume.url.split("/").pop()}</strong></div>
           <div className="resume-app__file-actions">
             <a className="desktop-button desktop-button--primary" href={resume.url} download>
-              <ArrowDownToLine size={14} aria-hidden="true" /> Download PDF
+              <ArrowDownToLine size={ICON.sm} aria-hidden="true" /> Download PDF
             </a>
             <a className="desktop-button desktop-button--plain" href={resume.url} target="_blank" rel="noreferrer">
-              Open in new tab <ArrowRight size={13} aria-hidden="true" />
+              Open in new tab <ArrowRight size={ICON.sm} aria-hidden="true" />
             </a>
           </div>
         </div>
@@ -770,7 +861,7 @@ function ResumeApp() {
           title={`${CONTENT.person.name} resume PDF`}
         />
       ) : (
-        <div className="empty-app"><BookOpen size={24} aria-hidden="true" /><p>No resume file is available yet.</p></div>
+        <div className="empty-app"><BookOpen size={ICON.xl} aria-hidden="true" /><p>No resume file is available yet.</p></div>
       )}
     </div>
   );
@@ -783,7 +874,7 @@ function EducationApp({ open }: { open: (app: AppId) => void }) {
   return (
     <div className="education-app">
       <header className="education-head">
-        <span className="education-head__icon"><GraduationCap size={20} aria-hidden="true" /></span>
+        <span className="education-head__icon"><GraduationCap size={ICON.lg} aria-hidden="true" /></span>
         <div>
           <p className="desktop-eyebrow">Academic background</p>
           <h2>Education</h2>
@@ -802,7 +893,7 @@ function EducationApp({ open }: { open: (app: AppId) => void }) {
               {EDUCATION_TAGS.map((tag) => <li key={tag}>{tag}</li>)}
             </ul>
             <button type="button" className="desktop-button desktop-button--primary" onClick={() => open("resume")}>
-              View résumé <ArrowRight size={14} aria-hidden="true" />
+              View résumé <ArrowRight size={ICON.sm} aria-hidden="true" />
             </button>
           </article>
         ))}
@@ -820,7 +911,7 @@ function CertificationsApp({ open }: { open: (app: AppId) => void }) {
   return (
     <div className="certifications-app">
       <header className="education-head">
-        <span className="education-head__icon"><Award size={20} aria-hidden="true" /></span>
+        <span className="education-head__icon"><Award size={ICON.lg} aria-hidden="true" /></span>
         <div>
           <p className="desktop-eyebrow">Professional development</p>
           <h2>Certifications</h2>
@@ -830,19 +921,19 @@ function CertificationsApp({ open }: { open: (app: AppId) => void }) {
         <div className="certifications-list">
           {CONTENT.certifications.map((item) => (
             <article key={item.title}>
-              <span className="education-head__icon education-head__icon--small"><Award size={16} aria-hidden="true" /></span>
+              <span className="education-head__icon education-head__icon--small"><Award size={ICON.md} aria-hidden="true" /></span>
               <div><strong>{item.title}</strong><span>{item.issuer}{item.date ? ` · ${item.date}` : ""}</span></div>
-              {item.credentialUrl && <a href={item.credentialUrl} target="_blank" rel="noreferrer">View credential <ArrowRight size={13} aria-hidden="true" /></a>}
+              {item.credentialUrl && <a href={item.credentialUrl} target="_blank" rel="noreferrer">View credential <ArrowRight size={ICON.sm} aria-hidden="true" /></a>}
             </article>
           ))}
         </div>
       ) : (
         <div className="certifications-empty">
-          <span className="education-head__icon"><Award size={20} aria-hidden="true" /></span>
+          <span className="education-head__icon"><Award size={ICON.lg} aria-hidden="true" /></span>
           <h3>No certifications listed yet</h3>
           <p>When credentials are available, this is where the issuer, date, and verification link will appear.</p>
           <button type="button" className="desktop-button desktop-button--primary" onClick={() => open("education")}>
-            View education <ArrowRight size={14} aria-hidden="true" />
+            View education <ArrowRight size={ICON.sm} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -944,6 +1035,32 @@ export default function DesktopExperience() {
   const [workFilter, setWorkFilter] = useState("All");
   const [clock, setClock] = useState("");
   const [currentDate, setCurrentDate] = useState<Date | null>(null);
+  // The element that opened the current window, so focus can return to it when the window closes.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const [prefs, setPrefs] = useState<AccessibilityPrefs>({ highContrast: false, largeText: false, reducedMotion: false });
+  useEffect(() => {
+    setPrefs(readPrefs());
+  }, []);
+  // Measurement overlay for designers. Not saved: it is a review tool, not a setting.
+  const [showGrid, setShowGrid] = useState(false);
+  // Mascot tips: one per click, cycling, shown in the speech bubble for a few seconds.
+  const [tip, setTip] = useState<string | null>(null);
+  const tipIndexRef = useRef(0);
+  const tipTimerRef = useRef<number | null>(null);
+  const showTip = () => {
+    const text = MASCOT_TIPS[tipIndexRef.current % MASCOT_TIPS.length];
+    tipIndexRef.current += 1;
+    setTip(text);
+    if (tipTimerRef.current !== null) window.clearTimeout(tipTimerRef.current);
+    tipTimerRef.current = window.setTimeout(() => setTip(null), 7000);
+  };
+  useEffect(() => () => {
+    if (tipTimerRef.current !== null) window.clearTimeout(tipTimerRef.current);
+  }, []);
+  const changePrefs = (next: AccessibilityPrefs) => {
+    setPrefs(next);
+    writePrefs(next);
+  };
 
   const updateApp = useCallback((app: AppId | null, slug: string | null = null, push = true) => {
     setActiveApp(app);
@@ -984,16 +1101,40 @@ export default function DesktopExperience() {
       if (event.key === "Escape" && activeApp && !selectedSketch) {
         setSelectedSketch(null);
         updateApp("welcome");
+        const target = returnFocusRef.current;
+        returnFocusRef.current = null;
+        if (target && target.isConnected) requestAnimationFrame(() => target.focus());
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeApp, selectedSketch, updateApp]);
 
-  const openApp = useCallback((app: AppId) => updateApp(app), [updateApp]);
-  const closeApp = () => updateApp("welcome");
-  const minimizeApp = () => updateApp(null);
-  const openProject = (project: CaseStudy) => updateApp("project", project.slug);
+  const rememberTrigger = () => {
+    const active = document.activeElement;
+    returnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  };
+  const restoreFocus = () => {
+    const target = returnFocusRef.current;
+    returnFocusRef.current = null;
+    if (target && target.isConnected) requestAnimationFrame(() => target.focus());
+  };
+  const openApp = useCallback((app: AppId) => {
+    rememberTrigger();
+    updateApp(app);
+  }, [updateApp]);
+  const closeApp = () => {
+    updateApp("welcome");
+    restoreFocus();
+  };
+  const minimizeApp = () => {
+    updateApp(null);
+    restoreFocus();
+  };
+  const openProject = (project: CaseStudy) => {
+    rememberTrigger();
+    updateApp("project", project.slug);
+  };
   const currentProject = CONTENT.projects.find((project) => project.slug === projectSlug);
   const title = activeApp === "welcome"
     ? "Portfolio"
@@ -1004,26 +1145,45 @@ export default function DesktopExperience() {
         : "";
 
   return (
-    <main className="desktop-environment" aria-label="Avanthika's portfolio desktop">
+    <main
+      className={[
+        "desktop-environment",
+        prefs.highContrast && "a11y-high-contrast",
+        prefs.largeText && "a11y-large-text",
+        prefs.reducedMotion && "a11y-reduced-motion",
+      ].filter(Boolean).join(" ")}
+      aria-label="Avanthika's portfolio desktop"
+    >
       <header className="system-panel">
         <a href="#desktop=welcome" className="system-panel__brand" onClick={(event) => { event.preventDefault(); openApp("welcome"); }}>
           <span className="system-panel__workspace-switcher" aria-hidden="true"><i /><i /><i /><i /></span>
           <span>Avanthika.K.S</span>
         </a>
         <span className="system-panel__time" aria-live="off"><span>{clock || "\u00a0"}</span><i aria-hidden="true" /></span>
-        <span className="system-panel__status" aria-label="System indicators">
-          <Wifi size={13} aria-hidden="true" />
-          <Volume2 size={13} aria-hidden="true" />
-          <BatteryFull size={14} aria-hidden="true" />
+        <span className="system-panel__status" role="group" aria-label="System indicators">
+          <button
+            type="button"
+            className="grid-toggle"
+            aria-pressed={showGrid}
+            aria-label="Show grid"
+            title="Show grid"
+            onClick={() => setShowGrid((value) => !value)}
+          >
+            <Grid3x3 size={ICON.sm} aria-hidden="true" />
+          </button>
+          <AccessibilityPanel prefs={prefs} onChange={changePrefs} />
+          <Wifi size={ICON.sm} aria-hidden="true" />
+          <Volume2 size={ICON.sm} aria-hidden="true" />
+          <BatteryFull size={ICON.sm} aria-hidden="true" />
           <span>100%</span>
-          <Power size={13} aria-hidden="true" />
+          <Power size={ICON.sm} aria-hidden="true" />
         </span>
       </header>
 
       <aside className="desktop-launcher" aria-label="Applications">
         {LAUNCHERS.map(({ id, label, icon: Icon }) => (
           <button type="button" key={id} onClick={() => openApp(id)} aria-current={activeApp === id ? "page" : undefined} aria-label={`Open ${label}`} className={`launcher-item${activeApp === id || (id === "work" && activeApp === "project") ? " is-active" : ""}`}>
-            <span className={`launcher-item__icon launcher-item__icon--${id}`}><Icon size={25} strokeWidth={1.7} aria-hidden="true" /></span>
+            <span className={`launcher-item__icon launcher-item__icon--${id}`}><Icon size={ICON.xl} strokeWidth={1.7} aria-hidden="true" /></span>
             <span>{label}</span>
           </button>
         ))}
@@ -1032,8 +1192,12 @@ export default function DesktopExperience() {
       {activeApp === "welcome" && <DesktopWidgets date={currentDate} />}
 
       <div className="desktop-assistant">
-        <span className="desktop-assistant__bubble">{activeApp ? DESKTOP_MESSAGES[activeApp] : "Choose an app to explore."}</span>
-        <span className="desktop-assistant__figure" aria-hidden="true"><span /></span>
+        <span className="desktop-assistant__bubble" aria-live={tip ? "polite" : "off"}>
+          {tip ?? (activeApp ? DESKTOP_MESSAGES[activeApp] : "Choose an app to explore.")}
+        </span>
+        <button type="button" className="desktop-assistant__figure" aria-label="Mascot: show a tip" onClick={showTip}>
+          <span aria-hidden="true" />
+        </button>
       </div>
 
       <div className="desktop-stage">
@@ -1099,7 +1263,7 @@ export default function DesktopExperience() {
                 title={item.label}
                 className="dock-item"
               >
-                <Icon size={23} strokeWidth={1.7} aria-hidden="true" />
+                <Icon size={ICON.xl} strokeWidth={1.7} aria-hidden="true" />
                 <span id={`dock-tooltip-${item.label}`} className="dock-item__tooltip" role="tooltip">{item.label}</span>
               </a>
             );
@@ -1116,12 +1280,16 @@ export default function DesktopExperience() {
               title={item.label}
               className={`dock-item dock-item--${item.id}${isActive ? " is-active" : ""}`}
             >
-              <Icon size={23} strokeWidth={1.7} aria-hidden="true" />
+              <Icon size={ICON.xl} strokeWidth={1.7} aria-hidden="true" />
               <span id={`dock-tooltip-${item.label}`} className="dock-item__tooltip" role="tooltip">{item.label}</span>
             </button>
           );
         })}
       </nav>
+      <DesignGrid
+        enabled={showGrid}
+        refreshKey={`${activeApp}|${maximized}|${projectSlug}|${workFilter}|${JSON.stringify(prefs)}`}
+      />
     </main>
   );
 }
